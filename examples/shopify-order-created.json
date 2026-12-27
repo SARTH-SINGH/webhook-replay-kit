@@ -1,0 +1,15 @@
+{
+  "webhook_replay_kit": 1,
+  "provider": "shopify",
+  "event": "orders/create",
+  "method": "POST",
+  "path": "/webhooks/shopify",
+  "headers": {
+    "X-Shopify-Hmac-Sha256": "9nw1CYV+iYmRAZ8TSeGad4qKO1SQa2vDyWD2WmD1+KI="
+  },
+  "body_base64": "eyJpZCI6MTAwMSwib3JkZXJfbnVtYmVyIjoxMDAxLCJlbWFpbCI6IltSRURBQ1RFRF0iLCJ0b3RhbF9wcmljZSI6Ijk5LjAwIiwiY3VycmVuY3kiOiJVU0QiLCJsaW5lX2l0ZW1zIjpbeyJ0aXRsZSI6IkRlbW8gcHJvZHVjdCIsInF1YW50aXR5IjoxfV19",
+  "content_type": "application/json",
+  "captured_at": "2026-12-27T15:45:10.916893+00:00",
+  "expected_status": 200,
+  "redactions": []
+}
