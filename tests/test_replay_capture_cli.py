@@ -107,6 +107,18 @@ def test_replay_json_assertions_report_mismatch_and_missing_path(server):
     ]
 
 
+def test_replay_connection_error_does_not_report_json_assertion_failure():
+    fixture = Fixture(body=b'{"id": 7}')
+    result = replay(
+        fixture, "http://127.0.0.1:0/webhook", timeout=0.2,
+        json_assertions=[("id", "7")],
+    )[0]
+    assert result.status is None
+    assert result.error
+    assert result.assertion_failures == []
+    assert not result.ok
+
+
 def test_replay_json_assertions_reject_non_json_response(server):
     fixture = Fixture(body=b'{"id": 7}')
     url = server.rsplit("/", 1)[0] + "/non-json"

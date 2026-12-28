@@ -161,7 +161,10 @@ def replay(
         except Exception as exc:  # connection refused, timeout, DNS...
             status, payload, error = None, b"", f"{type(exc).__name__}: {exc}"
         elapsed = (time.perf_counter() - start) * 1000
-        assertion_failures = _evaluate_json_assertions(payload, parsed_assertions)
+        assertion_failures = (
+            _evaluate_json_assertions(payload, parsed_assertions)
+            if status is not None else []
+        )
         results.append(ReplayResult(
             attempt=attempt, status=status, elapsed_ms=round(elapsed, 1),
             body_preview=payload[:200].decode("utf-8", "replace"), error=error,
