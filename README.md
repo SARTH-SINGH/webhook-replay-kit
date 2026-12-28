@@ -27,8 +27,17 @@ webhook-replay verify fixtures/order-created.safe.json --secret-env SHOPIFY_TEST
 # 4. Replay it against your local handler — twice, to test idempotency
 webhook-replay replay fixtures/order-created.safe.json \
   --to http://localhost:8000/webhooks/shopify \
-  --secret-env SHOPIFY_TEST_SECRET --repeat 2 --expect-status 200
+  --secret-env SHOPIFY_TEST_SECRET --repeat 2 --expect-status 200 \
+  --assert-json "data.id=123" --assert-json "accepted=true"
 ```
+
+`--assert-json PATH=VALUE` can be repeated. Paths use dot-separated object keys
+and zero-based array indexes, for example `event.id` or `items[0].sku`.
+Expected values are parsed as JSON when valid (`123`, `true`, `null`, arrays,
+objects, or quoted JSON strings); otherwise they are treated as plain strings.
+A missing path, value mismatch, or non-JSON response fails the replay with
+exit code `1`. Failure output identifies the path without printing its actual
+response value.
 
 No capture handy? Create a fixture from a body:
 
