@@ -107,11 +107,21 @@ def cmd_inspect(args) -> int:
     return 0
 
 
+def _parse_json_assertion(value: str) -> tuple[str, str]:
+    if "=" not in value:
+        raise ValueError("--assert-json must use path=value")
+    path, expected = value.split("=", 1)
+    if not path:
+        raise ValueError("--assert-json path must not be empty")
+    return path, expected
+
+
 def cmd_replay(args) -> int:
     fixture = _load(args.fixture)
+    assertions = [_parse_json_assertion(value) for value in args.assert_json]
     results = replay(fixture, args.to, secret=_secret(args.secret_env),
                      repeat=args.repeat, timeout=args.timeout,
-                     allow_remote=args.allow_remote)
+                     allow_remote=args.allow_remote, json_assertions=assertions)
     expected = args.expect_status or fixture.expected_status
     passed = all(r.ok and r.status == expected for r in results)
     if args.format == "json":
@@ -124,6 +134,8 @@ def cmd_replay(args) -> int:
             status = r.status if r.status is not None else "ERROR"
             print(f"attempt {r.attempt}: {status} in {r.elapsed_ms}ms"
                   + (f" ({r.error})" if r.error else ""))
+            for failure in r.assertion_failures:
+                print(f"  JSON assertion failed: {failure}")
         if args.repeat > 1:
             statuses = [r.status for r in results]
             print(f"duplicate-delivery statuses: {statuses} "
@@ -203,6 +215,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--to", required=True)
     p.add_argument("--secret-env")
     p.add_argument("--expect-status", type=int)
+    p.add_argument(
+        "--assert-json", action="append", default=[], metavar="PATH=VALUE",
+        help="assert a JSON response value (repeatable; valid JSON values parse as JSON, otherwise strings)",
+    )
     p.add_argument("--repeat", type=int, default=1,
                    help="send the same event N times to test idempotency")
     p.add_argument("--timeout", type=float, default=10.0)

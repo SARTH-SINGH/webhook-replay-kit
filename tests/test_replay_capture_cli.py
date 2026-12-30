@@ -21,10 +21,23 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length)
         Handler.received.append((dict(self.headers), body))
+        if self.path == "/non-json":
+            payload = b"not-json"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         event_id = json.loads(body).get("id")
         duplicate = event_id in Handler.seen_ids
         Handler.seen_ids.add(event_id)
-        payload = json.dumps({"duplicate": duplicate}).encode()
+        payload = json.dumps({
+            "duplicate": duplicate,
+            "event": {"id": event_id},
+            "items": [{"sku": "sample-sku"}],
+            "meta": {"café": "yes"},
+        }).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
@@ -57,6 +70,67 @@ def test_replay_exact_bytes_and_resign(server):
     assert headers["X-Hub-Signature-256"] == expected
     # duplicate delivery: second response flags the duplicate id
     assert json.loads(Handler.received[1][1])["id"] == 7
+
+
+def test_replay_json_assertions_match_nested_keys_and_array_indexes(server):
+    fixture = Fixture(body=b'{"id": 7}')
+    result = replay(
+        fixture, server,
+        json_assertions=[
+            ("event.id", "7"),
+            ("duplicate", "false"),
+            ("items[0].sku", "sample-sku"),
+            ("meta.café", "yes"),
+        ],
+    )[0]
+    assert result.ok
+    assert result.assertion_failures == []
+
+
+def test_replay_json_assertions_report_mismatch_and_missing_path(server):
+    fixture = Fixture(body=b'{"id": 7}')
+    result = replay(
+        fixture, server,
+        json_assertions=[
+            ("event.id", "8"),
+            ("duplicate", "0"),
+            ("missing.value", "1"),
+            ("items[4].sku", "sample-sku"),
+        ],
+    )[0]
+    assert not result.ok
+    assert result.assertion_failures == [
+        "event.id: JSON value did not match",
+        "duplicate: JSON value did not match",
+        "missing.value: JSON path not found",
+        "items[4].sku: JSON path not found",
+    ]
+
+
+def test_replay_connection_error_does_not_report_json_assertion_failure():
+    fixture = Fixture(body=b'{"id": 7}')
+    result = replay(
+        fixture, "http://127.0.0.1:0/webhook", timeout=0.2,
+        json_assertions=[("id", "7")],
+    )[0]
+    assert result.status is None
+    assert result.error
+    assert result.assertion_failures == []
+    assert not result.ok
+
+
+def test_replay_json_assertions_reject_non_json_response(server):
+    fixture = Fixture(body=b'{"id": 7}')
+    url = server.rsplit("/", 1)[0] + "/non-json"
+    result = replay(fixture, url, json_assertions=[("id", "7")])[0]
+    assert result.status == 200
+    assert not result.ok
+    assert result.assertion_failures == ["response is not valid JSON"]
+
+
+def test_replay_json_assertion_rejects_invalid_path(server):
+    with pytest.raises(ValueError, match="invalid JSON path"):
+        replay(Fixture(body=b'{"id": 7}'), server, json_assertions=[("items..id", "7")])
 
 
 def test_replay_refuses_remote_without_flag():
@@ -130,7 +204,33 @@ def test_cli_create_verify_redact_replay(tmp_path, server, monkeypatch, capsys):
     assert SECRET not in capsys.readouterr().out
 
 
+def test_cli_replay_accepts_repeatable_json_assertions(tmp_path, server, capsys):
+    fixture_path = tmp_path / "fixture.json"
+    Fixture(body=b'{"id": 7}').save(fixture_path)
+
+    assert main([
+        "replay", str(fixture_path), "--to", server,
+        "--assert-json", "event.id=7",
+        "--assert-json", "duplicate=false",
+        "--assert-json", "items[0].sku=sample-sku",
+    ]) == 0
+    assert "PASS" in capsys.readouterr().out
+
+    assert main([
+        "replay", str(fixture_path), "--to", server,
+        "--assert-json", "event.id=8",
+    ]) == 1
+    output = capsys.readouterr().out
+    assert "event.id: JSON value did not match" in output
+
+
 def test_cli_errors(tmp_path):
+    fixture_path = tmp_path / "fixture.json"
+    Fixture(body=b"{}").save(fixture_path)
+    assert main([
+        "replay", str(fixture_path), "--to", "http://localhost:8000",
+        "--assert-json", "missing-separator",
+    ]) == 2
     assert main(["verify", str(tmp_path / "missing.json"),
                  "--secret-env", "HOOK_SECRET"]) == 2
     bad = tmp_path / "bad.json"
